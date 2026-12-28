@@ -1,8 +1,8 @@
-/* 家庭同步：每台手机都存有完整资料，经加密后通过两个中继互相交换。中继只看得到密文。 */
+/* 家庭同步：每台手机都存有完整资料，经加密后通过几个中继互相交换。中继只看得到密文。 */
 (() => {
 const AB = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
 const enc = new TextEncoder(), dec = new TextDecoder();
-const RELAYS = window.__RELAYS || ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt'];
+const RELAYS = window.__RELAYS || ['wss://mqtt.eclipseprojects.io:443/mqtt', 'wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt'];
 const check = s => { let n = 7; for (const c of s) n = (n * 33 + AB.indexOf(c)) % 961; return AB[n % 31]; };
 const clean = s => (s || '').toUpperCase().replace(/[^0-9A-Z]/g, '');
 const validCode = s => { s = clean(s); return s.length === 9 && [...s].every(c => AB.includes(c)) && check(s.slice(0, 8)) === s[8]; };
