@@ -232,7 +232,7 @@ const A = $('#player'); const au = { id: null };
 const isOn = id => au.id === id && !A.paused;
 const clock = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 function play(id, at) {
-  if (au.id !== id) { au.id = id; A.src = `audio/${id}.mp3`; A.defaultPlaybackRate = A.playbackRate = LS.get('spd', 1); if (at) A.addEventListener('loadedmetadata', () => A.currentTime = at, { once: true }); }
+  if (au.id !== id) { au.id = id; A.src = `voice/${id}.mp3`; A.defaultPlaybackRate = A.playbackRate = LS.get('spd', 1); if (at) A.addEventListener('loadedmetadata', () => A.currentTime = at, { once: true }); }
   else if (at != null) A.currentTime = at; else if (!A.paused) return A.pause();
   const g = G(id);
   if ('mediaSession' in navigator) navigator.mediaSession.metadata = new MediaMetadata({ title: g.name, artist: '重庆家庭之旅', artwork: [{ src: `img/${id}.webp`, sizes: '1170x990', type: 'image/webp' }] });
@@ -318,8 +318,8 @@ async function forecast(again = 0) {
   await Promise.all(Object.entries(P).map(async ([k, [la, lo]]) => { try { const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${la}&longitude=${lo}${k === 'wl' ? '&elevation=1850' : ''}&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=Asia%2FShanghai&forecast_days=14`), j = await r.json(); D.days.forEach(x => { const i = j.daily.time.indexOf(`2027-01-0${x.d}`); if (x.c === k && i >= 0) o[k + x.d] = { lo: Math.round(j.daily.temperature_2m_min[i]), hi: Math.round(j.daily.temperature_2m_max[i]), t: WT(j.daily.weather_code[i]) }; }); ok++; } catch (e) {} }));
   wxBusy = false; if (ok === 3) o.at = Date.now(); if (ok) { wx = o; LS.set('wx', wx); refresh(); } if (ok < 3 && again < 4) { clearTimeout(wxt); wxt = setTimeout(() => forecast(again + 1), 20000 * (again + 1)); }
 }
-let got = LS.get('got', 0); const offline = () => got >= D.guides.length ? '已经可以离线使用' : `讲解下载中 ${got}/${D.guides.length}`;
-async function media() { if (!('caches' in window) || !navigator.serviceWorker?.controller) return; let n = 0; for (const u of [...D.guides.map(g => `audio/${g.id}.mp3`)]) { try { const c = await caches.open('cq27-media'), h = new URL(u, location.href).href; if (!await c.match(h)) { const r = await fetch(h); if (!r.ok) continue; if (!await c.match(h)) await c.put(h, r); } if (u.startsWith('audio')) n++; } catch (e) { break; } got = n; const s = $('#off'); if (s) s.textContent = offline(); } LS.set('got', n); }
+let got = LS.get("got2", 0); const offline = () => got >= D.guides.length ? '已经可以离线使用' : `讲解下载中 ${got}/${D.guides.length}`;
+async function media() { if (!('caches' in window) || !navigator.serviceWorker?.controller) return; let n = 0; for (const u of [...D.guides.map(g => `voice/${g.id}.mp3`)]) { try { const c = await caches.open('cq27-voice2'), h = new URL(u, location.href).href; if (!await c.match(h)) { const r = await fetch(h); if (!r.ok) continue; if (!await c.match(h)) await c.put(h, r); } if (u.startsWith("voice")) n++; } catch (e) { break; } got = n; const s = $('#off'); if (s) s.textContent = offline(); } LS.set("got2", n); }
 const online = () => { rates(); forecast(); if (code) { sync.key ? sync.connect() : sync.start(code); } if (me != null) media(); };
 addEventListener('online', () => { sync.pause(); online(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden) setTimeout(() => { if (document.hidden) sync.pause(); }, 4000); else { online(); refresh(); } });
