@@ -29,7 +29,7 @@ class Relay {
     ws.onclose = () => { if (this.ws !== ws) return; clearTimeout(this.to); clearInterval(this.ping); this.ready = false; this.acks.clear(); this.on.state(); this.retry(); };
     ws.onerror = () => {};
   }
-  retry() { if (this.dead) return; clearTimeout(this.rt); this.rt = setTimeout(() => this.open(), this.wait); this.wait = Math.min(this.wait * 1.7, 30000); }
+  retry() { if (this.dead) return; clearTimeout(this.rt); this.rt = setTimeout(() => this.open(), this.wait); this.wait = Math.min(this.wait * 1.7, 8000); }
   parse() {
     for (;;) {
       const b = this.buf; if (b.length < 2) return; let i = 1, n = 0, m = 1, c;
@@ -41,7 +41,7 @@ class Relay {
     const t = h >> 4;
     if (t === 2) {
       clearTimeout(this.to); if (p[1]) return this.ws.close(); this.wait = 1500; this.ready = true; let miss = 0; this.pong = true;
-      this.ping = setInterval(() => { if (!this.pong && ++miss > 1) return this.ws.close(); if (this.pong) miss = 0; this.pong = false; this.ws.send(new Uint8Array([0xC0, 0])); }, 25000);
+      this.ping = setInterval(() => { if (!this.pong && ++miss > 0) return this.ws.close(); if (this.pong) miss = 0; this.pong = false; this.ws.send(new Uint8Array([0xC0, 0])); }, 12000);
       this.ws.send(pkt(0x82, [0, 1], str(this.topic + '/+'), [0])); this.on.ready(this);
     } else if (t === 3) {
       const l = p[0] << 8 | p[1], name = dec.decode(p.subarray(2, 2 + l)), q = h >> 1 & 3; let o = 2 + l;
@@ -77,8 +77,9 @@ class Sync {
   pause() { this.relays.forEach(r => r.stop()); this.relays = []; this.onStatus(); }
   stop() { this.pause(); this.key = null; this.run = null; clearTimeout(this.tm); }
   async seal() { const iv = crypto.getRandomValues(new Uint8Array(12)); const c = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, this.key, enc.encode(JSON.stringify(this.getState())))); const o = new Uint8Array(12 + c.length); o.set(iv); o.set(c, 12); return o; }
-  async send(one) { if (!this.key) return; const v = this.ver, b = await this.seal(); (one ? [one] : this.relays).forEach(r => r.publish(b, v)); }
-  changed() { this.ver++; this.onStatus(); clearTimeout(this.tm); this.tm = setTimeout(() => this.send(), 500); }
+  /* 一次只送一份，保证中继留下的永远是最新的 */
+  send(one) { return this.q = (this.q || Promise.resolve()).then(async () => { if (!this.key) return; const v = this.ver, b = await this.seal(); (one ? [one] : this.relays).forEach(r => r.publish(b, v)); }).catch(() => {}); }
+  changed() { this.ver++; this.onStatus(); clearTimeout(this.tm); this.tm = setTimeout(() => this.send(), 20); }
   async recv(d) { try { const p = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: d.slice(0, 12) }, this.key, d.slice(12)); this.onRemote(JSON.parse(dec.decode(p))); } catch (e) {} }
   get status() { if (!this.key) return 'off'; if (!this.relays.some(r => r.ready)) return 'offline'; return this.acked >= this.ver ? 'ok' : 'busy'; }
 }

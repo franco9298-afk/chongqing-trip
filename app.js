@@ -327,10 +327,16 @@ let got = LS.get("got2", 0); const offline = () => got >= D.guides.length ? '已
 async function media() { if (!('caches' in window) || !navigator.serviceWorker?.controller) return; let n = 0; for (const u of [...D.guides.map(g => `voice/${g.id}.mp3`)]) { try { const c = await caches.open('cq27-voice2'), h = new URL(u, location.href).href; if (!await c.match(h)) { const r = await fetch(h); if (!r.ok) continue; if (!await c.match(h)) await c.put(h, r); } if (u.startsWith("voice")) n++; } catch (e) { break; } got = n; const s = $('#off'); if (s) s.textContent = offline(); } LS.set("got2", n); }
 const online = () => { rates(); forecast(); sync.key ? sync.connect() : sync.start(code); if (me != null) media(); };
 addEventListener('online', () => { sync.pause(); online(); });
-document.addEventListener('visibilitychange', () => { if (document.hidden) setTimeout(() => { if (document.hidden) sync.pause(); }, 4000); else { online(); refresh(); } });
+let hid = 0; /* 手机在后台会悄悄断线，回来时一律重新连，马上拿到最新资料 */
+document.addEventListener('visibilitychange', () => { if (document.hidden) { hid = Date.now(); setTimeout(() => { if (document.hidden) sync.pause(); }, 4000); if (fresh) upgrade(); } else { if (Date.now() - hid > 3000) sync.pause(); online(); refresh(); renew(); } });
+/* 应用有新版时自动换上；正在填写、看详情或听讲解时先不打断 */
+let reg = null, fresh = false; const renew = () => { reg && reg.update().catch(() => {}); };
+const upgrade = () => { if (ui.form || ui.sheet || ui.drv || typing() || !A.paused || me == null || ui.step === 'who') return; fresh = false; try { sessionStorage.setItem('cq27.tab', ui.tab); } catch (e) {} location.reload(); };
+setInterval(() => { if (fresh) upgrade(); }, 3000); setInterval(() => { if (!document.hidden) renew(); }, 120000);
 let lastMin = ''; setInterval(() => { const n = now(); if (n.hm !== lastMin) { lastMin = n.hm; if (!document.hidden && ui.tab === 'today' && !ui.sheet && !ui.drv && me != null) paint(); } }, 5000);
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).then(() => { if (navigator.serviceWorker.controller) media(); else navigator.serviceWorker.addEventListener('controllerchange', () => me != null && media(), { once: true }); }).catch(() => {});
+if ('serviceWorker' in navigator) { if (navigator.serviceWorker.controller) navigator.serviceWorker.addEventListener('controllerchange', () => { fresh = true; }); navigator.serviceWorker.register('sw.js').then(x => { reg = x; return navigator.serviceWorker.ready; }).then(() => { if (navigator.serviceWorker.controller) media(); else navigator.serviceWorker.addEventListener('controllerchange', () => me != null && media(), { once: true }); }).catch(() => {}); }
 navigator.storage?.persist?.().catch(() => {});
+try { const t = sessionStorage.getItem('cq27.tab'); sessionStorage.removeItem('cq27.tab'); if (V[t]) ui.tab = t; } catch (e) {}
 adopt(); look(); paint(); online();
 window.__cq = { balance, shares, put, merge, sync, get M() { return M; }, expenses, stops, now, focus };
 })();
