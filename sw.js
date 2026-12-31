@@ -1,4 +1,4 @@
-const V = 'cq27-v7';
+const V = 'cq27-v8';
 const SHELL = ['./', 'index.html', 'app.css', 'app.js', 'data.js', 'sync.js', 'manifest.webmanifest', 'fonts/serif.woff2', 'img/icon-192.png', 'img/apple-touch-icon.png', ...'jfb hyd wujiang sanqiao liangjiang fly lzb eling zssl dlt huoguo jiuli xiannv cqk beicang huguang'.split(' ').flatMap(k => [`img/${k}.webp`, `img/t/${k}.webp`])];
 self.addEventListener('install', e => e.waitUntil(caches.open(V).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('cq27-') && k !== V && k !== 'cq27-voice2').map(k => caches.delete(k)))).then(() => self.clients.claim())));

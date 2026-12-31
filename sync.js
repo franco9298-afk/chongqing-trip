@@ -2,7 +2,7 @@
 (() => {
 const AB = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
 const enc = new TextEncoder(), dec = new TextDecoder();
-const RELAYS = window.__RELAYS || ['wss://mqtt.eclipseprojects.io:443/mqtt', 'wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt'];
+const RELAYS = window.__RELAYS || ['wss://mqtt.eclipseprojects.io:443/mqtt', 'wss://broker.emqx.io:8084/mqtt', 'wss://broker-cn.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt'];
 const check = s => { let n = 7; for (const c of s) n = (n * 33 + AB.indexOf(c)) % 961; return AB[n % 31]; };
 const clean = s => (s || '').toUpperCase().replace(/[^0-9A-Z]/g, '');
 const validCode = s => { s = clean(s); return s.length === 9 && [...s].every(c => AB.includes(c)) && check(s.slice(0, 8)) === s[8]; };
@@ -46,20 +46,28 @@ class Relay {
     } else if (t === 3) {
       const l = p[0] << 8 | p[1], name = dec.decode(p.subarray(2, 2 + l)), q = h >> 1 & 3; let o = 2 + l;
       if (q) { this.ws.send(new Uint8Array([0x40, 2, p[o], p[o + 1]])); o += 2; }
-      if (!name.endsWith('/' + this.dev) && p.length > o) this.on.data(p.slice(o));
+      if (!name.endsWith('/' + this.dev) && p.length > o) this.on.data(p.slice(o), name.slice(name.lastIndexOf('/') + 1), !(h & 1));
     } else if (t === 4) { const id = p[0] << 8 | p[1], v = this.acks.get(id); if (v !== undefined) { this.acks.delete(id); this.on.ack(v); } }
     else if (t === 13) this.pong = true;
   }
   publish(bytes, ver) {
     if (!this.ready || this.ws.readyState !== 1) return;
-    this.pid = this.pid % 65000 + 2; this.acks.set(this.pid, ver);
+    this.pid = this.pid % 65000 + 2; this.acks.set(this.pid, ver); const id = this.pid, ws = this.ws; setTimeout(() => { if (this.ws === ws && this.acks.has(id)) ws.close(); }, 6000); /* 送出后迟迟没有回音，就当作断线重连 */
     this.ws.send(pkt(0x33, str(this.topic + '/' + this.dev), [this.pid >> 8, this.pid & 255], bytes));
   }
+  whisper(bytes) { if (this.ready && this.ws.readyState === 1) this.ws.send(pkt(0x30, str(this.topic + '/' + this.dev), bytes)); }
   stop() { this.dead = true; clearTimeout(this.rt); clearTimeout(this.to); clearInterval(this.ping); this.ready = false; try { this.ws && this.ws.close(); } catch (e) {} }
 }
 
 class Sync {
-  constructor({ dev, getState, onRemote, onStatus }) { Object.assign(this, { dev, getState, onRemote, onStatus, relays: [], ver: 0, acked: 0 }); }
+  constructor({ dev, getState, onRemote, onStatus, who = () => null }) { Object.assign(this, { dev, getState, onRemote, onStatus, who, relays: [], ver: 0, acked: 0, peers: {}, last: 0 }); setInterval(() => { if (this.relays.some(r => r.ready)) this.beat(); this.onStatus(); }, 10000); }
+  /* 对账：每台手机不断报出自己资料的“指纹”，只要有一台不一样，就互相补齐 */
+  print() { const o = this.getState(); let a = 7, b = 11; for (const k of Object.keys(o).sort()) for (const c of `${k}|${o[k][1]}|${o[k][2]};`) { const n = c.charCodeAt(0); a = Math.imul(a ^ n, 16777619) >>> 0; b = Math.imul(b + n, 2654435761) >>> 0; } return a.toString(36) + b.toString(36); }
+  meta() { return { me: this.who(), h: this.print() }; }
+  async beat() { if (!this.key) return; try { const b = await this.seal({}); this.relays.forEach(r => r.whisper(b)); } catch (e) {} }
+  soon() { if (this.st) return; this.st = setTimeout(() => { this.st = 0; this.last = Date.now(); this.send(); }, Math.max(80 + Math.random() * 250, 2000 - (Date.now() - this.last))); }
+  tell() { clearTimeout(this.bt); this.bt = setTimeout(() => this.beat(), 60 + Math.random() * 200); }
+  online() { const t = Date.now(); return Object.values(this.peers).filter(p => t - p.t < 26000).map(p => ({ me: p.me, same: p.h === this.print() })); }
   async start(code) {
     this.stop(); const run = this.run = {};
     const base = await crypto.subtle.importKey('raw', enc.encode(clean(code)), 'PBKDF2', false, ['deriveBits']);
@@ -71,16 +79,25 @@ class Sync {
   }
   connect() {
     if (!this.key || this.relays.length) return; this.ver++;
-    const on = { ready: r => { this.onStatus(); this.send(r); }, data: d => this.recv(d), ack: v => { if (v > this.acked) this.acked = v; this.onStatus(); }, state: () => this.onStatus() };
+    const on = { ready: r => { this.onStatus(); this.send(r); }, data: (d, f, l) => this.recv(d, f, l), ack: v => { if (v > this.acked) this.acked = v; this.onStatus(); }, state: () => this.onStatus() };
     this.relays = RELAYS.map(u => new Relay(u, this.topic, this.dev, on));
   }
   pause() { this.relays.forEach(r => r.stop()); this.relays = []; this.onStatus(); }
   stop() { this.pause(); this.key = null; this.run = null; clearTimeout(this.tm); }
-  async seal() { const iv = crypto.getRandomValues(new Uint8Array(12)); const c = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, this.key, enc.encode(JSON.stringify(this.getState())))); const o = new Uint8Array(12 + c.length); o.set(iv); o.set(c, 12); return o; }
+  async seal(state = this.getState()) { const iv = crypto.getRandomValues(new Uint8Array(12)); const c = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, this.key, enc.encode(JSON.stringify({ ...state, _: this.meta() })))); const o = new Uint8Array(12 + c.length); o.set(iv); o.set(c, 12); return o; }
   /* 一次只送一份，保证中继留下的永远是最新的 */
   send(one) { return this.q = (this.q || Promise.resolve()).then(async () => { if (!this.key) return; const v = this.ver, b = await this.seal(); (one ? [one] : this.relays).forEach(r => r.publish(b, v)); }).catch(() => {}); }
   changed() { this.ver++; this.onStatus(); clearTimeout(this.tm); this.tm = setTimeout(() => this.send(), 20); }
-  async recv(d) { try { const p = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: d.slice(0, 12) }, this.key, d.slice(12)); this.onRemote(JSON.parse(dec.decode(p))); } catch (e) {} }
+  async recv(d, from, live) {
+    let o; try { o = JSON.parse(dec.decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: d.slice(0, 12) }, this.key, d.slice(12)))); } catch (e) { return; }
+    const m = o._; delete o._; const was = this.print();
+    if (Object.keys(o).length) this.onRemote(o); const now = this.print();
+    if (m && live && !(Date.now() - this.peers[from]?.t < 26000)) this.tell(); /* 有人刚打开，马上回应 */
+    if (m && live) this.peers[from] = { me: m.me, h: m.h, t: Date.now() };
+    if (now !== was) this.tell();
+    if (m ? m.h !== now : Object.entries(this.getState()).some(([k, v]) => !o[k] || o[k][1] < v[1])) this.soon();
+    this.onStatus();
+  }
   get status() { if (!this.key) return 'off'; if (!this.relays.some(r => r.ready)) return 'offline'; return this.acked >= this.ver ? 'ok' : 'busy'; }
 }
 window.FamilySync = { Sync, validCode, fmtCode, makeCode, clean };
