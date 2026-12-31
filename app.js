@@ -9,7 +9,9 @@ const CATS = ['餐饮', '交通', '门票', '购物', '住宿', '其他'];
 const CUR = { CNY: { s: '¥', n: '人民币' }, TWD: { s: 'NT$', n: '台币' }, MYR: { s: 'RM', n: '马币' } };
 /* ---------- 资料 ---------- */
 let dev = LS.get('dev'); if (!dev) { dev = uid(); LS.set('dev', dev); }
-let M = LS.get('m', {}), me = LS.get('me', null), code = LS.get('code', ''), rate = LS.get('rate', { TWD: 4.943, MYR: 0.623, at: 0 }), wx = LS.get('wx', {});
+let M = LS.get('m', {}), me = LS.get('me', null), code = window.__CODE || 'EKJ-PS3-ZS3', rate = LS.get('rate', { TWD: 4.943, MYR: 0.623, at: 0 }), wx = LS.get('wx', {});
+/* 全家共用同一份资料，打开就连线。以前用别的家庭码试过的手机，先清掉那份测试资料 */
+{ const old = LS.get('code', ''); if (old && old !== code) { M = {}; LS.set('m', M); } LS.set('code', code); }
 let lastT = Object.values(M).reduce((a, v) => Math.max(a, v[1]), 0);
 let ui = { tab: 'today', day: null, list: 'book', scope: 'all', open: {}, edit: 0, showDone: 0, sheet: null, drv: null, form: null }, saveFail = false;
 let heard = LS.get('heard', []);
@@ -124,22 +126,14 @@ V.guide = () => {
 };
 let ask = null; const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone;
 const framed = (() => { try { return self !== top; } catch (e) { return true; } })();
-/* ---------- 邀请链接：点开就加入。家庭码放在网址 # 后面，不会送到网站主机 ---------- */
+/* ---------- 网址：iPhone 主屏幕版的资料和 Safari 分开存放，所以把“我是谁”留在网址里，装好后不用再选一次 ---------- */
 const HOME = 'https://franco9298-afk.github.io/chongqing-trip/';
 const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
-const inviteUrl = () => `${framed ? HOME : location.origin + location.pathname}?openExternalBrowser=1#j=${F.clean(code)}`;
-function useCode(c) { if (code && code !== c) { M = {}; lastT = 0; persist(); sync.key = null; } code = c; LS.set('code', c); }
-/* iPhone 主屏幕版的资料和 Safari 分开存放，所以把家庭码和“我是谁”留在网址里，装好后第一次打开就自动加入 */
 function keepUrl() {
-  if (framed) return; const keep = ios && !standalone() && code; if (keep) document.querySelector('link[rel=manifest]')?.remove();
-  try { history.replaceState(history.state, '', location.pathname + (keep ? `#j=${F.clean(code)}${me == null ? '' : '&m=' + me}` : '')); } catch (e) {}
+  if (framed) return; const keep = ios && !standalone() && me != null; if (keep) document.querySelector('link[rel=manifest]')?.remove();
+  try { history.replaceState(history.state, '', location.pathname + (keep ? '#m=' + me : '')); } catch (e) {}
 }
-function adopt() {
-  const q = new URLSearchParams(location.hash.slice(1)), j = q.get('j'), m = q.get('m'); let hit = false;
-  if (j && F.validCode(j)) { const c = F.fmtCode(j); if (!code || (code !== c && !standalone() && confirm('这台手机已经加入另一个家庭。要换到链接里的家庭吗？'))) { useCode(c); hit = true; } if (me == null && standalone() && /^[0-5]$/.test(m || '') && code === c) { me = +m; LS.set('me', me); } }
-  if (code && me == null) ui.step = 'who'; keepUrl(); return hit;
-}
-addEventListener('hashchange', () => { if (/[#&]j=/.test(location.hash) && adopt()) { sync.start(code); if (me != null) toast('已加入家庭'); paint(); } });
+function adopt() { const m = new URLSearchParams(location.hash.slice(1)).get('m'); if (me == null && standalone() && /^[0-5]$/.test(m || '')) { me = +m; LS.set('me', me); } keepUrl(); }
 const installNote = () => standalone() || framed || LS.get('noinst') ? '' : `<button class="note" data-a="install">${svg('save')}<span>放到手机主屏幕<small>没有网络也能打开</small></span>${svg('chev', 'chev')}</button>`;
 
 /* ---------- 弹出页 ---------- */
@@ -171,21 +165,18 @@ S.settle = () => { const { out } = balance(); return sheet(out.length ? '这样�
 S.item = () => sheet(ui.list === 'book' ? '新增待办' : '新增行李', `<form id="ff" data-f="item">${errBox()}<label class="fld"><span>内容</span><input name="n" maxlength="50" placeholder="${ui.list === 'book' ? '例如：订早餐' : '例如：保温杯'}"></label></form>`, `<button class="go" type="submit" form="ff">加入清单</button>`);
 const SPD = [1, .85, 1.15], SN = { 1: '标准', .85: '慢速', 1.15: '快速' };
 S.guide = id => { const g = G(id), on = au.id === id, t = on ? A.currentTime : 0, i = D.guides.indexOf(g), nx = D.guides[i + 1]; return picSheet(g.name, `img/${id}.webp`, `<div class="rng"><span class="num" id="tm">${clock(t)}</span><input type="range" id="seek" min="0" max="${g.dur}" step="0.1" value="${t}" aria-label="播放进度"><span class="num">${clock(g.dur)}</span></div><div class="ctl"><button class="sk" data-a="skip" data-v="-10" aria-label="后退10秒">${svg('back')}10秒</button><button class="pl" data-a="play" data-v="${id}" aria-label="${isOn(id) ? '暂停' : '播放'}">${isOn(id) ? PAUSE : PLAY}</button><button class="sk" data-a="skip" data-v="10" aria-label="前进10秒">${svg('fwd')}10秒</button></div><div class="btns" style="margin-top:10px"><button class="btn" data-a="speed">语速 ${SN[LS.get('spd', 1)]}</button><button class="btn" data-a="cont" aria-pressed="${!!LS.get('cont')}">连播 ${LS.get('cont') ? '开' : '关'}</button></div><div class="script" id="script">${g.sent.map((s, k) => `<span data-a="sent" data-v="${k}">${s}</span>`).join('')}</div>${nx ? `<button class="note" style="width:100%;margin:12px 0 0" data-a="guide" data-v="${nx.id}">${svg('guide')}<span>下一段<small>${nx.name}</small></span>${svg('chev', 'chev')}</button>` : ''}`); };
-const ST = { ok: '已和家人同步', busy: '正在同步', offline: '没有连上，资料先存在这台手机', off: '还没有加入家庭' };
+const ST = { ok: '已和家人同步', busy: '正在同步', offline: '没有连上，资料先存在这台手机', off: '正在准备连线' };
 const theme = () => LS.get('theme', 'auto');
-S.settings = () => sheet('家人与设置', `<div class="card"><div class="row"><span class="g"><b style="font-weight:600" id="stx">${ST[sync.status]}</b><small>${code ? `家庭码 <span class="num">${esc(code)}</span>` : '输入家庭码，才能一起记账和改行程'}</small></span>${code ? '<button class="btn" style="flex:none;min-height:46px" data-a="resync">重新连接</button>' : '<button class="btn p" style="flex:none;min-height:46px" data-a="join">加入</button>'}</div>${code ? `<button class="row" data-a="invite"><span class="ic">${svg('share')}</span><span class="g">邀请家人<small>传一个链接，点开就自动加入</small></span>${svg('chev', 'chev')}</button>` : ''}</div>
+S.settings = () => sheet('家人与设置', `<div class="card"><div class="row"><span class="g"><b style="font-weight:600" id="stx">${ST[sync.status]}</b><small>账目、行程和清单，全家共用一份</small></span><button class="btn" style="flex:none;min-height:46px" data-a="resync">重新连接</button></div><button class="row" data-a="invite"><span class="ic">${svg('share')}</span><span class="g">邀请家人<small>传网址过去，选自己是哪一位就连上</small></span>${svg('chev', 'chev')}</button></div>
 <div class="h2" style="padding:26px 2px 10px"><h2>显示</h2></div><span class="lab">字体大小</span><div class="seg"><button data-a="size" data-v="0" class="${LS.get('big') ? '' : 'on'}">标准</button><button data-a="size" data-v="1" class="${LS.get('big') ? 'on' : ''}">大字</button></div><span class="lab" style="margin-top:16px">外观</span><div class="seg">${[['auto', '跟随手机'], ['light', '浅色'], ['dark', '深色']].map(([k, n]) => `<button data-a="theme" data-v="${k}" class="${theme() === k ? 'on' : ''}">${n}</button>`).join('')}</div>
 <div class="h2" style="padding:28px 2px 10px"><h2>家人称呼</h2><span class="sub">改了大家都看到</span></div><div class="card">${NAMES.map((n, i) => `<label class="row" style="--in:64px">${av(i)}<input data-c="name" data-v="${i}" value="${esc(pname(i))}" maxlength="8" aria-label="${n}的称呼" style="flex:1;min-width:0;min-height:44px;border:0;background:none;outline-offset:4px;border-radius:6px;font-size:1.0625rem">${i === me ? '<span class="sub">我</span>' : ''}</label>`).join('')}</div><button class="btn" style="width:100%;margin-top:10px" data-a="who">这台手机换人使用</button>
 <div class="h2" style="padding:28px 2px 10px"><h2>汇率</h2><span class="sub num">${rate.at ? new Date(rate.at + 288e5).toISOString().slice(5, 10).replace('-', '月') + '日更新' : '出发前参考值'}</span></div><div class="card"><div class="row"><span class="g">1人民币换台币</span><span class="r num">${rate.TWD.toFixed(2)}</span></div><div class="row"><span class="g">1人民币换马币</span><span class="r num">${rate.MYR.toFixed(3)}</span></div></div>
 <div class="h2" style="padding:28px 2px 10px"><h2>离线与备份</h2></div><div class="card"><div class="row"><span class="g">讲解录音<small id="off">${offline()}</small></span></div>${standalone() || framed ? '' : `<button class="row" data-a="install"><span class="g">放到主屏幕</span>${svg('chev', 'chev')}</button>`}<button class="row" data-a="export"><span class="g">导出备份<small>连不上网时，用微信传给家人</small></span>${svg('chev', 'chev')}</button><button class="row" data-a="import"><span class="g">导入备份<small>会自动合并，不会盖掉资料</small></span>${svg('chev', 'chev')}</button></div><input type="file" id="file" accept=".json,application/json" hidden>`);
-S.join = () => sheet('加入家庭', `<form id="ff" data-f="join">${errBox()}${codeFld()}</form>`, '<button class="go" type="submit" form="ff">加入</button>');
-S.install = () => { return sheet('放到主屏幕', `<div class="facts" style="padding-top:4px">${(ios ? [['share', '点 Safari 底部的“分享”按钮'], ['plus', '往下找到“添加到主屏幕”'], ['home', '以后从主屏幕打开，没有网络也能用']] : [['info', '点浏览器右上角的菜单'], ['plus', '选“安装应用”或“添加到主屏幕”'], ['home', '以后从主屏幕打开，没有网络也能用']]).map(([i, t]) => svg(i) + `<p>${t}</p>`).join('')}</div><p class="sub" style="margin-top:12px;text-wrap:balance">如果是在微信里打开的，请先选“在浏览器打开”。${code ? '装好后会自动加入，不用输入家庭码。' : ''}</p>`, `<button class="btn" data-a="noinst">不再提醒</button>${ask ? '<button class="btn p" data-a="doinst">安装</button>' : '<button class="btn p" data-a="close">知道了</button>'}`); };
-const codeFld = () => '<label class="fld code"><span>家庭码，9个字</span><input name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="14" placeholder="XXX-XXX-XXX"></label>';
+S.install = () => { return sheet('放到主屏幕', `<div class="facts" style="padding-top:4px">${(ios ? [['share', '点 Safari 底部的“分享”按钮'], ['plus', '往下找到“添加到主屏幕”'], ['home', '以后从主屏幕打开，没有网络也能用']] : [['info', '点浏览器右上角的菜单'], ['plus', '选“安装应用”或“添加到主屏幕”'], ['home', '以后从主屏幕打开，没有网络也能用']]).map(([i, t]) => svg(i) + `<p>${t}</p>`).join('')}</div><p class="sub" style="margin-top:12px;text-wrap:balance">如果是在微信里打开的，请先选“在浏览器打开”。</p>`, `<button class="btn" data-a="noinst">不再提醒</button>${ask ? '<button class="btn p" data-a="doinst">安装</button>' : '<button class="btn p" data-a="close">知道了</button>'}`); };
 function driver(p) { return `<div class="drv" role="dialog" aria-modal="true" aria-label="给司机看"><div style="display:flex;justify-content:flex-end;margin-right:-8px"><button class="xb" data-a="closedrv" aria-label="关闭"><span>${svg('x')}</span></button></div><p class="hi">师傅您好，请送我们到</p><p class="plc">${esc(p.place)}</p><p class="ad">${esc(p.addr)}</p><div class="sp"></div><div class="btns"><button class="btn" data-a="copy" data-v="${esc((p.addr || '').split('，')[0] + ' ' + p.place)}">复制地址</button><button class="btn p" data-a="map" data-v="${esc(p.place)}">高德地图</button></div></div>`; }
 function welcome() {
   const H = k => `<div class="full"><div class="wel"><div class="hero"><img src="img/${k}.webp" alt=""></div><div class="paper">`;
-  if (ui.step !== 'who') return H('hyd') + `<h1>重庆家庭之旅</h1><p class="lead">六天五夜的路线、账目和讲解，全家一起用。点家人传来的邀请链接，会自动加入。</p><form data-f="join">${errBox()}${codeFld()}<button class="go" style="width:100%" type="submit">下一步</button></form><button class="btn d" style="width:100%;margin-top:8px" data-a="solo">先不加入，自己看行程</button></div></div></div>`;
-  return H('jfb') + `<h1>你是哪一位？</h1><p class="lead">选好后，可以改成自己喜欢的称呼。</p><div class="six">${NAMES.map((_, i) => `<button class="who ${ui.pick === i ? 'on' : ''}" data-a="pick" data-v="${i}" aria-pressed="${ui.pick === i}">${av(i)}<span>${esc(pname(i))}</span></button>`).join('')}</div>${ui.pick != null ? `<form data-f="me"><label class="fld"><span>我的称呼</span><input name="n" maxlength="8" value="${esc(pname(ui.pick))}"></label><button class="go" style="width:100%" type="submit">开始使用</button></form>` : ''}</div></div></div>`;
+  return H('jfb') + `<h1>你是哪一位？</h1><p class="lead">选好就连上全家的行程和账目。</p><div class="six">${NAMES.map((_, i) => `<button class="who ${ui.pick === i ? 'on' : ''}" data-a="pick" data-v="${i}" aria-pressed="${ui.pick === i}">${av(i)}<span>${esc(pname(i))}</span></button>`).join('')}</div>${ui.pick != null ? `<form data-f="me"><label class="fld"><span>我的称呼</span><input name="n" maxlength="8" value="${esc(pname(ui.pick))}"></label><button class="go" style="width:100%" type="submit">开始使用</button></form>` : ''}</div></div></div>`;
 }
 
 /* ---------- 绘制 ---------- */
@@ -213,7 +204,7 @@ addEventListener('popstate', () => { armed = false; if (ui.drv) { ui.drv = null;
 let lock = null; async function wake(on) { if (!on) { const l = lock; lock = null; try { l && l.release && l.release(); } catch (e) {} return; } lock = {}; try { const l = await navigator.wakeLock.request('screen'); if (lock) lock = l; else l.release(); } catch (e) {} }
 const buzz = () => { try { navigator.userActivation?.hasBeenActive && navigator.vibrate && navigator.vibrate(8); } catch (e) {} };
 const typing = () => { const a = document.activeElement; return a && /INPUT|TEXTAREA|SELECT/.test(a.tagName); };
-function refresh() { if (me == null || ui.step === 'who') return ui.step === 'who' && !typing() ? layer() : 0; if (ui.form || typing()) return draw(); paint(); }
+function refresh() { if (me == null || ui.step === 'who') return ui.pick == null && !typing() ? layer() : 0; if (ui.form || typing()) return draw(); paint(); }
 function paintDot() { document.querySelectorAll('.dot').forEach(e => e.className = 'dot ' + sync.status); const s = $('#stx'); if (s) s.textContent = ST[sync.status]; }
 let tt, undo = null; function toast(m, act, lab) { const t = $('#toast'); t.innerHTML = `<span>${esc(m)}</span>` + (act ? `<button data-a="undo">${lab || '撤销'}</button>` : ''); undo = act || null; t.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('on'), act ? 5000 : 2400); }
 const openSheet = (k, v, form) => { ui.sheet = [k, v]; ui.form = form || null; ui.err = ''; ui.was = form ? JSON.stringify(form) : ''; layer(); };
@@ -278,7 +269,7 @@ const ACT = {
   drv(v) { const s = stops().find(x => x.id === v); if (!s.place) return toast('这一站还没填地点'), openSheet('stop', v); ui.drv = s; layer(); },
   home(v) { ui.drv = D[v]; layer(); }, closedrv() { ui.drv = null; layer(); },
   map(v) { const c = /彭水/.test(v) ? '彭水' : '重庆'; window.open(`https://uri.amap.com/search?keyword=${encodeURIComponent(v.split('，')[0].replace(/（.*?）/g, ''))}&city=${encodeURIComponent(c)}&src=chongqing-trip&callnative=1`, '_blank', 'noopener'); },
-  copy(v) { copy(v); }, async invite() { const t = `重庆家庭之旅\n点开链接，选自己是哪一位就能用：\n${inviteUrl()}\n只给自家人用，请不要转给别人。`; try { if (navigator.share) return await navigator.share({ text: t }); } catch (e) { if (e.name === 'AbortError') return; } copy(t, '邀请链接已复制，贴给家人就好'); },
+  copy(v) { copy(v); }, async invite() { const t = `重庆家庭之旅\n点开网址，选自己是哪一位就能用：\n${framed ? HOME : location.origin + location.pathname}?openExternalBrowser=1\n只给自家人用，请不要转给别人。`; try { if (navigator.share) return await navigator.share({ text: t }); } catch (e) { if (e.name === 'AbortError') return; } copy(t, '网址已复制，贴给家人就好'); },
   install() { openSheet('install'); }, noinst() { LS.set('noinst', 1); closeSheet(1); }, async doinst() { const p = ask; ask = null; closeSheet(1); try { await p.prompt(); } catch (e) {} },
   newstop(v) { openSheet('editstop', 0, { d: +v, n: '', t: '', e: '', how: '', note: '', place: '', addr: '' }); },
   editstop(v) { openSheet('editstop', v, { ...stops().find(x => x.id === v) }); },
@@ -294,8 +285,8 @@ const ACT = {
   delitem(v) { const own = M['i:' + v]; own ? put('i:' + v, { ...own[0], del: 1 }) : put('h:' + v, 1); paint(); toast('已删除', () => own ? put('i:' + v, { ...own[0], del: 0 }) : put('h:' + v, 0)); },
   play(v) { play(v); }, stopau() { A.pause(); au.id = null; A.removeAttribute('src'); pbtn(); hl(); }, sent(v) { play(ui.sheet[1], G(ui.sheet[1]).at[+v]); },
   skip(v) { const id = ui.sheet[1]; if (au.id !== id) return play(id); A.currentTime = Math.max(0, Math.min(G(id).dur - .5, A.currentTime + +v)); hl(); }, speed() { const s = SPD[(SPD.indexOf(LS.get('spd', 1)) + 1) % 3]; LS.set('spd', s); A.playbackRate = A.defaultPlaybackRate = s; layer(); }, cont() { LS.set('cont', LS.get('cont') ? 0 : 1); layer(); },
-  settings() { openSheet('settings'); }, join() { openSheet('join'); }, resync() { sync.pause(); sync.connect(); }, size(v) { LS.set('big', +v); look(); paint(); }, theme(v) { LS.set('theme', v); look(); paint(); },
-  who() { ui.sheet = null; ui.step = 'who'; ui.pick = me; layer(); }, solo() { ui.step = 'who'; ui.err = ''; layer(); }, pick(v) { ui.pick = +v; layer(); buzz(); },
+  settings() { openSheet('settings'); }, resync() { sync.pause(); sync.connect(); }, size(v) { LS.set('big', +v); look(); paint(); }, theme(v) { LS.set('theme', v); look(); paint(); },
+  who() { ui.sheet = null; ui.step = 'who'; ui.pick = me; layer(); }, pick(v) { ui.pick = +v; layer(); buzz(); },
   close() { slideOut(closeSheet); }, mask(v, e, t) { if (t === e) slideOut(closeSheet); },
   undo() { if (undo) { const u = undo; undo = null; $('#toast').classList.remove('on'); const s = ui.sheet; u(); if (ui.sheet === s) paint(); } },
   async export() { const n = `重庆之旅备份-${pname(me ?? 0).replace(/[^\p{L}\p{N}]/gu, '') || '家人'}.json`, f = new File([JSON.stringify({ app: 'cq27', m: M })], n, { type: 'application/json' }); try { if (navigator.canShare && navigator.canShare({ files: [f] })) return await navigator.share({ files: [f] }); } catch (e) { if (e.name === 'AbortError') return; } const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = n; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); },
@@ -305,7 +296,6 @@ document.addEventListener('click', e => { const t = e.target.closest('[data-a]')
 document.addEventListener('keydown', e => { if (e.key !== 'Escape') return; if (ui.drv) ACT.closedrv(); else if (ui.sheet) closeSheet(); });
 document.addEventListener('input', e => {
   const t = e.target; if (ui.form && ui.sheet?.[0] === 'x') { save(ui.form); const h = $('#xh'); if (h) h.textContent = xhint(); if (t.name === 'amt') t.style.setProperty('--n', Math.max(1, t.value.length)); }
-  if (t.name === 'code') { const c = F.clean(t.value).slice(0, 9), v = c.replace(/(.{3})(?=.)/g, '$1-'); if (t.selectionStart === t.value.length) t.value = v; }
   if (t.id === 'seek') { const id = ui.sheet[1]; if (au.id === id) { A.currentTime = +t.value; hl(); } else play(id, +t.value); }
 });
 document.addEventListener('change', async e => {
@@ -314,8 +304,7 @@ document.addEventListener('change', async e => {
 });
 document.addEventListener('submit', e => {
   e.preventDefault(); const k = e.target.dataset.f, v = Object.fromEntries(new FormData(e.target)), bad = m => { if (ui.form) save(ui.form); const keep = v; ui.err = m; layer(); if (!ui.form) for (const n in keep) { const x = $(`#layer [name="${n}"]`); if (x) x.value = keep[n]; } $('#layer .err')?.scrollIntoView({ block: 'nearest' }); };
-  if (k === 'join') { if (!F.validCode(v.code)) return bad('家庭码不对，请照着收到的9个字再输入一次'); useCode(F.fmtCode(v.code)); ui.err = ''; sync.start(code); keepUrl(); if (me == null) { ui.step = 'who'; layer(); } else openSheet('settings'); }
-  if (k === 'me') { const n = v.n.trim(); me = ui.pick; LS.set('me', me); ui.step = null; keepUrl(); if (n && n !== pname(me)) put('p:' + me, n); paint(true); media(); }
+  if (k === 'me') { const n = v.n.trim(); me = ui.pick; LS.set('me', me); ui.step = null; keepUrl(); if (n && n !== e.target.n.defaultValue && n !== pname(me)) put('p:' + me, n); paint(true); media(); }
   if (k === 'item') { const n = v.n.trim(); if (!n) return bad('请填写内容'); put('i:' + uid(), { l: ui.list, n, at: Date.now() }); closeSheet(1); }
   if (k === 'stop') { const f = ui.form; save(f); const n = f.n.trim(); if (!n) return bad('请填写名称'); if (!f.t) return bad('请选择开始时间'); if (f.e && f.e <= f.t) return bad('结束时间要比开始时间晚'); const o = base[f.id]; const l = f.how.trim() === (o?.how || '') && o ? o.l : f.how.trim().split(/[，。,\n]/)[0].slice(0, 8); put('s:' + (f.id || 'n' + uid()), { d: +f.d, n, t: f.t, e: f.e, l, how: f.how.trim(), note: f.note.trim(), place: f.place.trim(), addr: f.addr.trim(), g: f.g || '' }); closeSheet(1); toast('已保存，全家会看到'); }
   if (k === 'x') { const f = ui.form; save(f); const a = Math.round(num(f.amt) * 100) / 100; if (!(a > 0)) return bad('请输入金额'); if (a > 1e7) return bad('金额太大，请检查一下'); if (!f.who.length) return bad('请至少选一个人分摊'); LS.set('cur', f.cur); put('x:' + (f.id || uid()), { amt: a, cur: f.cur, r: f.r[f.cur], c: f.c, n: f.n.trim(), by: f.by, who: f.who, d: f.d ?? now().day, at: f.at || Date.now() }); closeSheet(1); buzz(); toast('已记好'); }
@@ -336,7 +325,7 @@ async function forecast(again = 0) {
 }
 let got = LS.get("got2", 0); const offline = () => got >= D.guides.length ? '已经可以离线使用' : `讲解下载中 ${got}/${D.guides.length}`;
 async function media() { if (!('caches' in window) || !navigator.serviceWorker?.controller) return; let n = 0; for (const u of [...D.guides.map(g => `voice/${g.id}.mp3`)]) { try { const c = await caches.open('cq27-voice2'), h = new URL(u, location.href).href; if (!await c.match(h)) { const r = await fetch(h); if (!r.ok) continue; if (!await c.match(h)) await c.put(h, r); } if (u.startsWith("voice")) n++; } catch (e) { break; } got = n; const s = $('#off'); if (s) s.textContent = offline(); } LS.set("got2", n); }
-const online = () => { rates(); forecast(); if (code) { sync.key ? sync.connect() : sync.start(code); } if (me != null) media(); };
+const online = () => { rates(); forecast(); sync.key ? sync.connect() : sync.start(code); if (me != null) media(); };
 addEventListener('online', () => { sync.pause(); online(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden) setTimeout(() => { if (document.hidden) sync.pause(); }, 4000); else { online(); refresh(); } });
 let lastMin = ''; setInterval(() => { const n = now(); if (n.hm !== lastMin) { lastMin = n.hm; if (!document.hidden && ui.tab === 'today' && !ui.sheet && !ui.drv && me != null) paint(); } }, 5000);
