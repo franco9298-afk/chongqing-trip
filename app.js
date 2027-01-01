@@ -9,7 +9,7 @@ const CATS = ['餐饮', '交通', '门票', '购物', '住宿', '其他'];
 const CUR = { CNY: { s: '¥', n: '人民币' }, TWD: { s: 'NT$', n: '台币' }, MYR: { s: 'RM', n: '马币' } };
 /* ---------- 资料 ---------- */
 let dev = LS.get('dev'); if (!dev) { dev = uid(); LS.set('dev', dev); }
-let M = LS.get('m', {}), me = LS.get('me', null), code = window.__CODE || 'EKJ-PS3-ZS3', rate = LS.get('rate', { TWD: 4.943, MYR: 0.623, at: 0 }), wx = LS.get('wx', {});
+let M = LS.get('m', {}), me = LS.get('me', null), code = window.__CODE || 'EKJ-PS3-ZS3', rate = LS.get('rate', { TWD: 4.943, MYR: 0.623, at: 0 }), wx = LS.get('wx2', {});
 /* 全家共用同一份资料，打开就连线。以前用别的家庭码试过的手机，先清掉那份测试资料 */
 { const old = LS.get('code', ''); if (old && old !== code) { M = {}; LS.set('m', M); } LS.set('code', code); }
 let lastT = Object.values(M).reduce((a, v) => Math.max(a, v[1]), 0);
@@ -85,7 +85,20 @@ const V = {};
 const meBtn = () => `<button class="me" data-a="settings" aria-label="家人与设置">${av(me ?? 0)}<i class="dot ${sync.status}"></i></button>`;
 const head = (t, x = '') => `<header class="top"><h1>${t}</h1>${x || meBtn()}</header>`;
 const strip = (d, act = 'day') => `<div class="stick"><div class="days">${D.days.map(x => `<button class="day ${x.d === d ? 'on' : ''} ${x.d === now().day ? 'now' : ''} ${x.d < now().day ? 'gone' : ''}" data-a="${act}" data-v="${x.d}" aria-label="${x.date}周${x.w}"${x.d === d ? ' aria-current="true"' : ''}>周${x.w}<b class="num">${x.d}</b></button>`).join('')}</div></div>`;
-function weather(d) { const x = D.days[d - 1], w = wx[x.c + d]; return w ? `${w.t}，${w.lo}到${w.hi}℃` : x.tmp.replace('-', '到'); }
+const W = window.WX, wcell = d => { const C = W.cells(wx, d, stops(d)); return d < now().day && C.length < 6 ? [] : C; }, nightly = h => h < 7 || h >= 18, tmp = d => D.days[d - 1].tmp.replace('-', '到');
+function weather(d) { const C = wcell(d); return C.length ? W.brief(C) : tmp(d); }
+const wago = () => { if (!wx.at) return '还没有更新'; const m = Math.round((Date.now() - wx.at) / 6e4); return m < 2 ? '刚刚更新' : m < 60 ? `${m}分钟前更新` : m < 1440 ? `${Math.floor(m / 60)}小时前更新` : `${Math.floor(m / 1440)}天前更新`; };
+const hourNow = d => { const n = now(); return d === n.day ? +n.hm.slice(0, 2) : -1; };
+function hours(C, d) {
+  const nh = hourNow(d), seg = []; C.forEach((c, i) => { const l = seg[seg.length - 1]; if (l && l.s === (c.s && c.s.id)) l.n++; else seg.push({ s: c.s && c.s.id, t: c.s && c.s.n, n: 1, i }); });
+  return `<div class="hrs" data-d="${d}" tabindex="0" aria-label="每小时天气"><div class="hg num" style="grid-template-columns:repeat(${C.length},${C.length < 8 ? 'minmax(3.9rem,1fr)' : '3.9rem'})">${C.map((c, i) => `<div class="hc ${c.h === nh ? 'on' : c.h < nh ? 'ago' : ''}"><span>${c.h === nh ? '现在' : c.h + '点'}</span>${W.icon(c.k, nightly(c.h))}<b>${Math.round(c.t)}°</b>${C.some(q => q.r >= .1) ? `<small>${c.r >= .1 ? c.r + '毫米' : ''}</small>` : ''}</div>`).join('')}${seg.map(g => g.t ? `<div class="hs" style="grid-column:${g.i + 1}/span ${g.n}"><span>${esc(g.t)}</span></div>` : `<div style="grid-column:${g.i + 1}/span ${g.n}"></div>`).join('')}</div></div>`;
+}
+function wcard(d) {
+  const C = wcell(d), L = stops(d), x = D.days[d - 1];
+  if (!C.length) return `<section class="wc"><button class="wt" data-a="wx" data-v="${d}"><span class="g"><b>${x.date}大约${tmp(d)}</b><small>${d < now().day ? '这一天已经过去了' : '还没抓到预报，连上网络会自动更新'}</small></span>${svg('chev', 'chev')}</button></section>`;
+  const nh = hourNow(d), c = C.find(c => c.h === nh), o = W.outfit(C, L), zs = [...new Set((c ? [c] : C.filter(c => c.h > 7 && c.h < 22)).map(c => W.Z[c.z][0]))].join('、');
+  return `<section class="wc"><button class="wt" data-a="wx" data-v="${d}">${W.icon(c ? c.k : W.main(C), c && nightly(c.h))}<span class="g"><b class="num">${c ? `现在${Math.round(c.t)}℃，体感${Math.round(c.f)}℃` : W.brief(C)}</b><small>${c ? `${zs}，今天${W.span(C)}` : zs}</small></span>${svg('chev', 'chev')}</button>${hours(C, d)}<button class="wo" data-a="wx" data-v="${d}">${W.art(o.wear[0].i)}<span class="g"><b>${o.head}</b><small>看整天天气和要带的东西</small></span></button></section>`;
+}
 const gone = (s, n) => s.d < n.day || (s.d === n.day && (s.e || s.t) <= n.hm);
 const stay = s => { if (!s.e) return ''; const k = mins(s.e) - mins(s.t), h = Math.floor(k / 60), m = k % 60; return k > 0 ? '约' + (h ? h + (m === 30 ? '个半小时' : '小时') : '') + (m && m !== 30 || (m === 30 && !h) ? m + '分钟' : '') : ''; };
 function line(L, n, cur) {
@@ -94,7 +107,7 @@ function line(L, n, cur) {
 V.today = () => {
   const d = shown(), n = now(), x = D.days[d - 1], f = focus(d), s = f.s, L = stops(d), pend = pendingBook(), soon = pend.filter(b => !b.due || b.due <= Math.max(1, n.day) + 1), next = d === n.day && d < 6 ? stops(d + 1)[0] : null, g = s && s.g && G(s.g);
   return `<div class="hero"><img src="${artOf(s)}" alt=""><canvas aria-hidden="true" data-fx="${s && /sanqiao|xiannv/.test(s.a || '') ? 'snow' : 'glow'}"></canvas><div class="hd"><p><b>${x.date} 周${x.w}</b>${weather(d)}</p>${meBtn()}</div></div><div class="paper"><h1>${x.title}</h1>${strip(d)}` +
-  (s ? `<section class="focus"><p class="st8 ${f.cur ? 'live' : ''}"><i></i>${f.tag}<span class="r num">${f.left || ''}</span></p><h2>${esc(s.n)}</h2><p class="meta">${svg('clock')}<span class="num">${esc(s.t)}${s.e ? '到' + esc(s.e) : ''}</span></p>${s.how ? `<p class="meta">${svg(mode(s))}<span>${esc(s.how)}</span></p>` : ''}${f.p != null ? `<div class="prog"><i style="width:${f.p}%"></i></div>` : ''}<div class="act"><button class="go" data-a="drv" data-v="${s.id}">${svg('car')}给司机看</button>${g ? `<button class="sq" data-a="play" data-v="${g.id}" data-lab="1">${svg('guide')}讲解</button>` : ''}<button class="sq" data-a="stop" data-v="${s.id}">${svg('info')}详情</button></div></section>` : '') +
+  (s ? `<section class="focus"><p class="st8 ${f.cur ? 'live' : ''}"><i></i>${f.tag}<span class="r num">${f.left || ''}</span></p><h2>${esc(s.n)}</h2><p class="meta">${svg('clock')}<span class="num">${esc(s.t)}${s.e ? '到' + esc(s.e) : ''}</span></p>${s.how ? `<p class="meta">${svg(mode(s))}<span>${esc(s.how)}</span></p>` : ''}${f.p != null ? `<div class="prog"><i style="width:${f.p}%"></i></div>` : ''}<div class="act"><button class="go" data-a="drv" data-v="${s.id}">${svg('car')}给司机看</button>${g ? `<button class="sq" data-a="play" data-v="${g.id}" data-lab="1">${svg('guide')}讲解</button>` : ''}<button class="sq" data-a="stop" data-v="${s.id}">${svg('info')}详情</button></div></section>` : '') + wcard(d) +
   (x.tip ? `<p class="tip">${svg('bell')}<span>${x.tip}</span></p>` : '') +
   `<div class="duo"><button class="tile" data-a="home" data-v="${d === 3 ? 'hotel' : 'home'}">${svg('bed')}<span>回住处<small>${d === 3 ? '九黎大酒店' : '恒通云鼎B栋'}</small></span></button><button class="tile" data-a="newx">${svg('money')}<span>记一笔<small>自动换算</small></span></button></div>` +
   (soon.length ? `<button class="note" data-a="todo">${svg('check')}<span>还有${soon.length}件事要先订好<small>${esc(soon[0].n)}</small></span>${svg('chev', 'chev')}</button>` : '') + installNote() +
@@ -168,7 +181,7 @@ const SPD = [1, .85, 1.15], SN = { 1: '标准', .85: '慢速', 1.15: '快速' };
 S.guide = id => { const g = G(id), on = au.id === id, t = on ? A.currentTime : 0, i = D.guides.indexOf(g), nx = D.guides[i + 1]; return picSheet(g.name, `img/${id}.webp`, `<div class="rng"><span class="num" id="tm">${clock(t)}</span><input type="range" id="seek" min="0" max="${g.dur}" step="0.1" value="${t}" aria-label="播放进度"><span class="num">${clock(g.dur)}</span></div><div class="ctl"><button class="sk" data-a="skip" data-v="-10" aria-label="后退10秒">${svg('back')}10秒</button><button class="pl" data-a="play" data-v="${id}" aria-label="${isOn(id) ? '暂停' : '播放'}">${isOn(id) ? PAUSE : PLAY}</button><button class="sk" data-a="skip" data-v="10" aria-label="前进10秒">${svg('fwd')}10秒</button></div><div class="btns" style="margin-top:10px"><button class="btn" data-a="speed">语速 ${SN[LS.get('spd', 1)]}</button><button class="btn" data-a="cont" aria-pressed="${!!LS.get('cont')}">连播 ${LS.get('cont') ? '开' : '关'}</button></div><div class="script" id="script">${g.sent.map((s, k) => `<span data-a="sent" data-v="${k}">${s}</span>`).join('')}</div>${nx ? `<button class="note" style="width:100%;margin:12px 0 0" data-a="guide" data-v="${nx.id}">${svg('guide')}<span>下一段<small>${nx.name}</small></span>${svg('chev', 'chev')}</button>` : ''}`); };
 const ST = { ok: '已和家人同步', busy: '正在同步', offline: '没有连上，资料先存在这台手机', off: '正在准备连线' };
 const theme = () => LS.get('theme', 'auto');
-const VER = 8;
+const VER = 9;
 /* 谁正开着、内容是不是和我一样 */
 function peers() {
   const L = sync.online(), who = [...new Set(L.filter(p => p.me != null).map(p => p.me))].sort(), nm = who.map(i => i === me ? pname(i) + '的另一台' : pname(i)).join('、');
@@ -176,10 +189,25 @@ function peers() {
   return L.every(p => p.same) ? `${nm}也开着，内容完全一样` : `正在和${nm}对齐内容`;
 }
 S.settings = () => sheet('家人与设置', `<div class="card"><div class="row"><span class="g"><b style="font-weight:600" id="stx">${ST[sync.status]}</b><small id="peers" style="white-space:normal">${esc(peers())}</small></span><button class="btn" style="flex:none;min-height:46px" data-a="resync">重新连接</button></div><button class="row" data-a="invite"><span class="ic">${svg('share')}</span><span class="g">邀请家人<small>传网址过去，选自己是哪一位就连上</small></span>${svg('chev', 'chev')}</button></div>
+<div class="card" style="margin-top:12px"><div class="row"><span class="g"><b class="num" style="font-weight:600">${fresh ? '新版准备好了' : `版本 ${VER}`}</b><small>更新后，账目、行程和清单都会保留</small></span><button class="btn" style="flex:none;min-height:46px" data-a="update">${fresh ? '立刻更新' : '更新到新版'}</button></div></div>
 <div class="h2" style="padding:26px 2px 10px"><h2>显示</h2></div><span class="lab">字体大小</span><div class="seg"><button data-a="size" data-v="0" class="${LS.get('big') ? '' : 'on'}">标准</button><button data-a="size" data-v="1" class="${LS.get('big') ? 'on' : ''}">大字</button></div><span class="lab" style="margin-top:16px">外观</span><div class="seg">${[['auto', '跟随手机'], ['light', '浅色'], ['dark', '深色']].map(([k, n]) => `<button data-a="theme" data-v="${k}" class="${theme() === k ? 'on' : ''}">${n}</button>`).join('')}</div>
 <div class="h2" style="padding:28px 2px 10px"><h2>家人称呼</h2><span class="sub">改了大家都看到</span></div><div class="card">${NAMES.map((n, i) => `<label class="row" style="--in:64px">${av(i)}<input data-c="name" data-v="${i}" value="${esc(pname(i))}" maxlength="8" aria-label="${n}的称呼" style="flex:1;min-width:0;min-height:44px;border:0;background:none;outline-offset:4px;border-radius:6px;font-size:1.0625rem">${i === me ? '<span class="sub">我</span>' : ''}</label>`).join('')}</div><button class="btn" style="width:100%;margin-top:10px" data-a="who">这台手机换人使用</button>
 <div class="h2" style="padding:28px 2px 10px"><h2>汇率</h2><span class="sub num">${rate.at ? new Date(rate.at + 288e5).toISOString().slice(5, 10).replace('-', '月') + '日更新' : '出发前参考值'}</span></div><div class="card"><div class="row"><span class="g">1人民币换台币</span><span class="r num">${rate.TWD.toFixed(2)}</span></div><div class="row"><span class="g">1人民币换马币</span><span class="r num">${rate.MYR.toFixed(3)}</span></div></div>
-<div class="h2" style="padding:28px 2px 10px"><h2>离线与备份</h2></div><div class="card"><div class="row"><span class="g">讲解录音<small id="off">${offline()}</small></span></div>${standalone() || framed ? '' : `<button class="row" data-a="install"><span class="g">放到主屏幕</span>${svg('chev', 'chev')}</button>`}<button class="row" data-a="export"><span class="g">导出备份<small>连不上网时，用微信传给家人</small></span>${svg('chev', 'chev')}</button><button class="row" data-a="import"><span class="g">导入备份<small>会自动合并，不会盖掉资料</small></span>${svg('chev', 'chev')}</button></div><p class="sub num" style="text-align:center;padding-top:22px">版本 ${VER}</p><input type="file" id="file" accept=".json,application/json" hidden>`);
+<div class="h2" style="padding:28px 2px 10px"><h2>离线与备份</h2></div><div class="card"><div class="row"><span class="g">讲解录音<small id="off">${offline()}</small></span></div>${standalone() || framed ? '' : `<button class="row" data-a="install"><span class="g">放到主屏幕</span>${svg('chev', 'chev')}</button>`}<button class="row" data-a="export"><span class="g">导出备份<small>连不上网时，用微信传给家人</small></span>${svg('chev', 'chev')}</button><button class="row" data-a="import"><span class="g">导入备份<small>会自动合并，不会盖掉资料</small></span>${svg('chev', 'chev')}</button></div><input type="file" id="file" accept=".json,application/json" hidden>`);
+S.wx = v => {
+  const d = +v, C = wcell(d), L = stops(d), nh = hourNow(d), lab = h => h === 24 ? '12点' : h > 12 ? `${h - 12}点` : `${h}点`;
+  const pick = `<div class="wd" role="group" aria-label="选日期">${D.days.map(x => { const c = wcell(x.d), t = c.map(q => q.t); return `<button class="${x.d === d ? 'on' : ''}" data-a="wday" data-v="${x.d}" aria-pressed="${x.d === d}" aria-label="${x.date}">${x.d === now().day ? '今天' : '周' + x.w}${c.length ? W.icon(W.main(c)) + `<span class="num">${Math.round(Math.max(...t))}°</span><small class="num">${Math.round(Math.min(...t))}°</small>` : '<small>还没有</small>'}</button>`; }).join('')}</div>`;
+  if (!C.length) return sheet('天气和穿搭', pick + `<div class="empty"><b>${D.days[d - 1].date}大约${tmp(d)}</b>${d < now().day ? '这一天已经过去了。' : '还没抓到预报，连上网络会自动更新。'}</div>`);
+  const o = W.outfit(C, L), T = C.map(c => c.t), a = Math.min(...T), b = Math.max(...T), R = Math.max(b - a, 3), X = h => (h - 6) / 18 * 100, Y = t => 78 - (t - a) / R * 52;
+  let p = ''; C.forEach((c, i) => { const x = X(c.h), y = Y(c.t); if (!i) p = `M${x} ${y}`; else { const q = C[i - 1], m = (X(q.h) + x) / 2; p += `C${m} ${Y(q.t)} ${m} ${y} ${x} ${y}`; } });
+  const hiC = C[T.indexOf(b)], loC = C[T.indexOf(a)], cur = C.find(c => c.h === nh), tag = (c, k) => `<span class="num ${k}" style="left:${Math.min(92, Math.max(8, X(c.h)))}%;top:${Y(c.t)}%">${Math.round(c.t)}℃</span>`;
+  const curve = C.length < 2 ? '' : `<div class="wv"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="wg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#E9A23B" stop-opacity=".34"/><stop offset="1" stop-color="#E9A23B" stop-opacity="0"/></linearGradient></defs><path d="${p}V100H${X(C[0].h)}Z" fill="url(#wg)"/><path d="${p}" fill="none" stroke="#D98F2B" stroke-width="3" vector-effect="non-scaling-stroke" stroke-linecap="round"/></svg>${cur ? `<i style="left:${X(cur.h)}%;top:${Y(cur.t)}%"></i>` : ''}${b - a >= 1 ? tag(hiC, 'up') + tag(loC, 'dn') : tag(hiC, 'up')}</div><div class="wa"><span>早上6点</span><span>中午</span><span>傍晚6点</span><span>半夜</span></div>`;
+  return sheet('天气和穿搭', pick + `<p class="wh"><b>${W.brief(C)}</b><span>体感${o.mn === o.mx ? o.mn : `${o.mn}到${o.mx}`}℃</span><span>${o.head}</span></p><div class="card wp">${curve}${W.parts(C).map(q => `<div class="row">${W.icon(q.k, q.night)}<span class="g">${q.n}<small>${q.z}</small></span><span class="r num">${q.text}<small>${q.t}</small></span></div>`).join('')}</div>` +
+  `<div class="wl">${hours(C, d)}</div>${C.some(c => c.n > 1) ? '<p class="sub" style="padding-top:10px">离这天还久，先看每6小时的预报，靠近时会变成每小时。</p>' : ''}` +
+  `<div class="h2"><h2>穿什么</h2></div><div class="wg">${o.wear.map(q => `<div>${W.art(q.i)}<b>${q.n}</b><small>${q.w}</small></div>`).join('')}</div>` +
+  (o.bring.length ? `<div class="h2"><h2>带什么</h2></div><div class="card wb">${o.bring.map(q => `<div class="row" style="--in:70px">${W.art(q.i)}<span class="g">${q.n}<small>${q.w}</small></span></div>`).join('')}</div>` : '') +
+  `<div class="h2"><h2>爸妈留意</h2></div><div class="facts" style="padding-top:8px">${o.care.map(t => svg('bell') + `<p>${t}</p>`).join('')}</div><p class="sub" style="padding-top:22px">${wago()}。预报会变，出门前再看一眼。资料来自Open-Meteo和挪威气象局。</p>`);
+};
 S.install = () => { return sheet('放到主屏幕', `<div class="facts" style="padding-top:4px">${(ios ? [['share', '点 Safari 底部的“分享”按钮'], ['plus', '往下找到“添加到主屏幕”'], ['home', '以后从主屏幕打开，没有网络也能用']] : [['info', '点浏览器右上角的菜单'], ['plus', '选“安装应用”或“添加到主屏幕”'], ['home', '以后从主屏幕打开，没有网络也能用']]).map(([i, t]) => svg(i) + `<p>${t}</p>`).join('')}</div><p class="sub" style="margin-top:12px;text-wrap:balance">如果是在微信里打开的，请先选“在浏览器打开”。</p>`, `<button class="btn" data-a="noinst">不再提醒</button>${ask ? '<button class="btn p" data-a="doinst">安装</button>' : '<button class="btn p" data-a="close">知道了</button>'}`); };
 function driver(p) { return `<div class="drv" role="dialog" aria-modal="true" aria-label="给司机看"><div style="display:flex;justify-content:flex-end;margin-right:-8px"><button class="xb" data-a="closedrv" aria-label="关闭"><span>${svg('x')}</span></button></div><p class="hi">师傅您好，请送我们到</p><p class="plc">${esc(p.place)}</p><p class="ad">${esc(p.addr)}</p><div class="sp"></div><div class="btns"><button class="btn" data-a="copy" data-v="${esc((p.addr || '').split('，')[0] + ' ' + p.place)}">复制地址</button><button class="btn p" data-a="map" data-v="${esc(p.place)}">高德地图</button></div></div>`; }
 function welcome() {
@@ -190,7 +218,9 @@ function welcome() {
 /* ---------- 绘制 ---------- */
 const TABS = [['today', '今天', 'today'], ['plan', '行程', 'plan'], ['money', '记账', 'money'], ['list', '清单', 'check'], ['guide', '讲解', 'guide']];
 let layerKey = '', backTo = null, armed = false;
-function draw() { $('#view').innerHTML = V[ui.tab](); fx(); onScroll(); }
+let hx = {}; /* 逐时天气记得滑到哪里；第一次自动停在现在 */
+function aim(root) { root.querySelectorAll('.hrs').forEach(e => { const k = e.dataset.d, c = e.querySelector('.on'); e.scrollLeft = hx[k] ?? (c ? Math.max(0, c.offsetLeft - 62) : 0); e.addEventListener('scroll', () => { hx[k] = e.scrollLeft; }, { passive: true }); }); }
+function draw() { $('#view').innerHTML = V[ui.tab](); aim($('#view')); fx(); onScroll(); }
 function paint(top) {
   draw(); const n = pendingBook().length;
   $('#tabs').innerHTML = TABS.map(([k, t, i]) => `<button class="t ${ui.tab === k ? 'on' : ''}" data-a="tab" data-v="${k}"${ui.tab === k ? ' aria-current="page"' : ''}>${svg(i)}<span>${t}</span>${k === 'list' && n ? `<em aria-label="${n}项待办">${n}</em>` : ''}</button>`).join('');
@@ -200,7 +230,7 @@ function layer() {
   const need = me == null || ui.step === 'who', L = $('#layer'), sc = L.querySelector('.drv') || L.querySelector('.sc,.full'), y = sc ? sc.scrollTop : 0, key = need ? 'w' + ui.step : (ui.sheet ? ui.sheet.join() : '') + (ui.drv ? 'drv' : '');
   const a = document.activeElement, keep = a && L.contains(a) && a.name ? [a.name, a.selectionStart] : null, was = !!L.querySelector('.sheet');
   L.innerHTML = need ? welcome() : (ui.sheet ? S[ui.sheet[0]](ui.sheet[1]) : '') + (ui.drv ? driver(ui.drv) : '');
-  const open = !!L.innerHTML; document.body.classList.toggle('lock', open); for (const s of ['#view', '#tabs', '#mini']) $(s).inert = open;
+  aim(L); const open = !!L.innerHTML; document.body.classList.toggle('lock', open); for (const s of ['#view', '#tabs', '#mini']) $(s).inert = open;
   const n = L.querySelector('.drv') || L.querySelector('.sc,.full');
   if (key === layerKey) { if (n) n.scrollTop = y; if (keep) { const e = L.querySelector(`[name="${keep[0]}"]`); if (e) { e.focus({ preventScroll: true }); try { e.setSelectionRange(keep[1], keep[1]); } catch (_) {} } } }
   else { if (!was) L.querySelector('.mask')?.classList.add('anim'); if (open && !need) (L.querySelector('.drv .xb') || L.querySelector('.xb'))?.focus({ preventScroll: true }); if (!open && backTo) { document.querySelector(backTo)?.focus({ preventScroll: true }); backTo = null; } }
@@ -238,7 +268,7 @@ function onScroll() {
 }
 addEventListener('scroll', onScroll, { passive: true });
 /* 手势：左右滑换天，下拉关闭弹出页 */
-let tch = null; document.addEventListener('touchstart', e => { const t = e.touches[0]; tch = e.touches.length === 1 && ui.tab === 'today' && !ui.sheet && !ui.drv && me != null && t.clientX > 24 && t.clientX < innerWidth - 24 ? [t.clientX, t.clientY, Date.now()] : null; }, { passive: true });
+let tch = null; document.addEventListener('touchstart', e => { const t = e.touches[0]; tch = e.touches.length === 1 && !e.target.closest('.hrs') && ui.tab === 'today' && !ui.sheet && !ui.drv && me != null && t.clientX > 24 && t.clientX < innerWidth - 24 ? [t.clientX, t.clientY, Date.now()] : null; }, { passive: true });
 document.addEventListener('touchend', e => { if (!tch) return; const t = e.changedTouches[0], x = t.clientX - tch[0], y = t.clientY - tch[1], q = Date.now() - tch[2]; tch = null; if (Math.abs(x) < 64 || Math.abs(x) < Math.abs(y) * 2 || q > 700) return; const d = shown() + (x < 0 ? 1 : -1); if (d < 1 || d > 6) return; goDay(d, x < 0 ? 'slL' : 'slR'); }, { passive: true });
 function goDay(d, c) { ui.day = d === now().day ? null : d; const y = scrollY; paint(); const top = $('.paper').offsetTop; scrollTo(0, Math.min(y, top + 60)); if (c) $('.focus')?.classList.add(c); buzz(); }
 let drag = null; document.addEventListener('pointerdown', e => { const h = e.target.closest('.grab,.sh,.pic'); if (!h || e.target.closest('button') || !ui.sheet) return; drag = { y: e.clientY, t: Date.now(), s: h.closest('.sheet'), d: 0 }; drag.s.style.animation = 'none'; try { h.setPointerCapture(e.pointerId); } catch (_) {} });
@@ -297,8 +327,9 @@ const ACT = {
   delitem(v) { const own = M['i:' + v]; own ? put('i:' + v, { ...own[0], del: 1 }) : put('h:' + v, 1); paint(); toast('已删除', () => own ? put('i:' + v, { ...own[0], del: 0 }) : put('h:' + v, 0)); },
   play(v) { play(v); }, stopau() { A.pause(); au.id = null; A.removeAttribute('src'); pbtn(); hl(); }, sent(v) { play(ui.sheet[1], G(ui.sheet[1]).at[+v]); },
   skip(v) { const id = ui.sheet[1]; if (au.id !== id) return play(id); A.currentTime = Math.max(0, Math.min(G(id).dur - .5, A.currentTime + +v)); hl(); }, speed() { const s = SPD[(SPD.indexOf(LS.get('spd', 1)) + 1) % 3]; LS.set('spd', s); A.playbackRate = A.defaultPlaybackRate = s; layer(); }, cont() { LS.set('cont', LS.get('cont') ? 0 : 1); layer(); },
-  settings() { openSheet('settings'); }, resync() { sync.pause(); sync.connect(); }, size(v) { LS.set('big', +v); look(); paint(); }, theme(v) { LS.set('theme', v); look(); paint(); },
+  settings() { openSheet('settings'); }, update, resync() { sync.pause(); sync.connect(); }, size(v) { LS.set('big', +v); look(); paint(); }, theme(v) { LS.set('theme', v); look(); paint(); },
   who() { ui.sheet = null; ui.step = 'who'; ui.pick = me; layer(); }, pick(v) { ui.pick = +v; layer(); buzz(); },
+  wx(v) { openSheet('wx', +v); forecast(); }, wday(v) { ui.sheet = ['wx', +v]; layer(); const s = $('.sc'); if (s) s.scrollTop = 0; },
   close() { slideOut(closeSheet); }, mask(v, e, t) { if (t === e) slideOut(closeSheet); },
   undo() { if (undo) { const u = undo; undo = null; $('#toast').classList.remove('on'); const s = ui.sheet; u(); if (ui.sheet === s) paint(); } },
   async export() { const n = `重庆之旅备份-${pname(me ?? 0).replace(/[^\p{L}\p{N}]/gu, '') || '家人'}.json`, f = new File([JSON.stringify({ app: 'cq27', m: M })], n, { type: 'application/json' }); try { if (navigator.canShare && navigator.canShare({ files: [f] })) return await navigator.share({ files: [f] }); } catch (e) { if (e.name === 'AbortError') return; } const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = n; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); },
@@ -328,13 +359,12 @@ addEventListener('beforeinstallprompt', e => { e.preventDefault(); ask = e; });
 
 /* ---------- 网络资料：汇率、天气、讲解离线 ---------- */
 async function rates() { if (Date.now() - rate.at < 6 * 36e5) return; try { const r = await (await fetch('https://open.er-api.com/v6/latest/CNY')).json(); const { TWD, MYR } = r.rates; if (TWD > 3 && TWD < 7 && MYR > .4 && MYR < .9) { rate = { TWD: +TWD.toFixed(4), MYR: +MYR.toFixed(4), at: Date.now() }; LS.set('rate', rate); refresh(); } } catch (e) {} }
-const WT = c => c === 0 ? '晴' : c < 3 ? '多云' : c === 3 ? '阴' : c < 50 ? '雾' : c < 60 ? '毛毛雨' : c < 66 ? '下雨' : c < 68 ? '冻雨' : c < 78 ? '下雪' : c < 83 ? '阵雨' : c < 87 ? '阵雪' : '雷雨';
 let wxt = 0, wxBusy = false;
 async function forecast(again = 0) {
-  if (wxBusy || Date.now() - (wx.at || 0) < 3 * 36e5) return; wxBusy = true; const P = { cq: [29.56, 106.57], ps: [29.29, 108.17], wl: [29.43, 107.79] }, o = { ...wx }; let ok = 0;
-  await Promise.all(Object.entries(P).map(async ([k, [la, lo]]) => { try { const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${la}&longitude=${lo}${k === 'wl' ? '&elevation=1850' : ''}&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=Asia%2FShanghai&forecast_days=14`), j = await r.json(); D.days.forEach(x => { const i = j.daily.time.indexOf(`2027-01-0${x.d}`); if (x.c === k && i >= 0) o[k + x.d] = { lo: Math.round(j.daily.temperature_2m_min[i]), hi: Math.round(j.daily.temperature_2m_max[i]), t: WT(j.daily.weather_code[i]) }; }); ok++; } catch (e) {} }));
-  wxBusy = false; if (ok === 3) o.at = Date.now(); if (ok) { wx = o; LS.set('wx', wx); refresh(); } if (ok < 3 && again < 4) { clearTimeout(wxt); wxt = setTimeout(() => forecast(again + 1), 20000 * (again + 1)); }
+  if (wxBusy || Date.now() - (wx.at || 0) < 36e5) return; wxBusy = true; const r = await W.load(wx).catch(() => null); wxBusy = false;
+  if (r) { wx = r; LS.set('wx2', wx); refresh(); } if ((!r || r.part) && again < 4) { clearTimeout(wxt); wxt = setTimeout(() => forecast(again + 1), 20000 * (again + 1)); }
 }
+setInterval(() => { if (!document.hidden) forecast(); }, 6e5);
 let got = LS.get("got2", 0); const offline = () => got >= D.guides.length ? '已经可以离线使用' : `讲解下载中 ${got}/${D.guides.length}`;
 async function media() { if (!('caches' in window) || !navigator.serviceWorker?.controller) return; let n = 0; for (const u of [...D.guides.map(g => `voice/${g.id}.mp3`)]) { try { const c = await caches.open('cq27-voice2'), h = new URL(u, location.href).href; if (!await c.match(h)) { const r = await fetch(h); if (!r.ok) continue; if (!await c.match(h)) await c.put(h, r); } if (u.startsWith("voice")) n++; } catch (e) { break; } got = n; const s = $('#off'); if (s) s.textContent = offline(); } LS.set("got2", n); }
 const online = () => { rates(); forecast(); sync.key ? sync.connect() : sync.start(code); if (me != null) media(); };
@@ -343,7 +373,19 @@ let tick = Date.now(), hid = 0; /* 手机在后台会悄悄断线，回来时一
 document.addEventListener('visibilitychange', () => { if (document.hidden) { hid = Date.now(); setTimeout(() => { if (document.hidden) sync.pause(); }, 4000); if (fresh) upgrade(); } else { tick = Date.now(); if (Date.now() - hid > 3000) sync.pause(); online(); refresh(); renew(); } });
 /* 应用有新版时自动换上；正在填写、看详情或听讲解时先不打断 */
 let reg = null, fresh = false; const renew = () => { reg && reg.update().catch(() => {}); };
-const upgrade = () => { if (ui.form || ui.sheet || ui.drv || typing() || !A.paused || me == null || ui.step === 'who') return; fresh = false; try { sessionStorage.setItem('cq27.tab', ui.tab); } catch (e) {} location.reload(); };
+const upgrade = () => { if (ui.form || ui.sheet || ui.drv || typing() || !A.paused || me == null || ui.step === 'who') return; swap(); };
+/* 一键更新：先留一份资料备份，再换程序。资料和程序分开存放，更新不会动到 */
+const swap = () => { fresh = false; persist(); LS.set('m.bak', M); try { sessionStorage.setItem('cq27.tab', ui.tab); } catch (e) {} location.reload(); };
+let upBusy = false;
+async function update() {
+  if (upBusy) return; if (fresh) return swap(); if (!navigator.onLine) return toast('现在没有网络，连上后再更新'); upBusy = true; toast('正在找新版…');
+  try {
+    if (!reg) return swap(); await reg.update(); const end = Date.now() + 30000;
+    if (!fresh && !reg.installing && !reg.waiting) return toast(`已经是最新版（版本 ${VER}）`);
+    toast('正在下载新版，请稍等…'); while (!fresh && Date.now() < end) await new Promise(r => setTimeout(r, 200));
+    fresh ? swap() : toast('网络有点慢，下载好会自动更新');
+  } catch (e) { toast('没有连上，请等一下再试'); } finally { upBusy = false; }
+}
 setInterval(() => { if (fresh) upgrade(); }, 3000); setInterval(() => { if (!document.hidden) renew(); }, 120000);
 const wake2 = () => { if (document.hidden || sync.status === 'ok' && Date.now() - tick < 9000) return; tick = Date.now(); sync.pause(); online(); refresh(); };
 setInterval(() => { if (Date.now() - tick > 9000) wake2(); tick = Date.now(); }, 2000); addEventListener('pageshow', e => { if (e.persisted) { tick = 0; wake2(); } });
@@ -351,6 +393,7 @@ let lastMin = ''; setInterval(() => { const n = now(); if (n.hm !== lastMin) { l
 if ('serviceWorker' in navigator) { if (navigator.serviceWorker.controller) navigator.serviceWorker.addEventListener('controllerchange', () => { fresh = true; }); navigator.serviceWorker.register('sw.js').then(x => { reg = x; return navigator.serviceWorker.ready; }).then(() => { if (navigator.serviceWorker.controller) media(); else navigator.serviceWorker.addEventListener('controllerchange', () => me != null && media(), { once: true }); }).catch(() => {}); }
 navigator.storage?.persist?.().catch(() => {});
 try { const t = sessionStorage.getItem('cq27.tab'); sessionStorage.removeItem('cq27.tab'); if (V[t]) ui.tab = t; } catch (e) {}
+{ const v = LS.get('ver', 0); if (v !== VER) { LS.set('ver', VER); if (me != null) setTimeout(() => toast(`已更新到版本 ${VER}，资料都在`), 900); } }
 adopt(); look(); paint(); online();
 window.__cq = { balance, shares, put, merge, sync, get M() { return M; }, expenses, stops, now, focus };
 })();
